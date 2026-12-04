@@ -1,5 +1,9 @@
 package com.example.myandroidapp.todo.ui.privateposts
 
+import com.example.myandroidapp.core.logging.SafeLog
+import com.example.myandroidapp.core.isoNow
+import com.example.myandroidapp.todo.ui.post.PostViewModel
+import com.example.myandroidapp.todo.data.Location
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -32,7 +36,7 @@ import kotlinx.coroutines.withContext
  * se cere din nou autentificarea (amprenta sau e-mail + parola).
  */
 class PrivatePostsViewModel(
-    postRepository: PostRepository,
+    private val postRepository: PostRepository,
     private val userPreferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
 
@@ -68,6 +72,120 @@ class PrivatePostsViewModel(
             if (ownerKey.isEmpty()) flowOf(emptyList())
             else postRepository.privateItemStream(ownerKey)
         }
+
+    // ---------------------------------------------------------------------------
+    // Detalii si editare: raman IN seif (decriptate doar aici, salvate doar pe telefon, criptat).
+    // Ecranele obisnuite de detalii / editare nu sunt folosite: ar citi textul criptat din baza
+    // de date si, la salvare, ar trimite postarea la server.
+    // ---------------------------------------------------------------------------
+
+    /** Postarea deschisa (null = lista). */
+    var openedId by mutableStateOf<String?>(null)
+        private set
+
+    /** Formularul de editare (null = nu se editeaza). */
+    var draft by mutableStateOf<PrivateDraft?>(null)
+        private set
+    private var editedPost: Post? = null
+
+    var message by mutableStateOf<String?>(null)
+        private set
+
+    fun open(id: String) {
+        openedId = id
+    }
+
+    fun closeDetail() {
+        openedId = null
+    }
+
+    fun consumeMessage() {
+        message = null
+    }
+
+    fun startEdit(post: Post) {
+        editedPost = post
+        draft = PrivateDraft(
+            title = post.title,
+            description = post.description,
+            photos = post.allPhotos,
+            rating = post.rating,
+            visitDate = post.visit_date,
+            place = post.place,
+            location = post.location
+        )
+    }
+
+    fun cancelEdit() {
+        draft = null
+        editedPost = null
+    }
+
+    /** Ceva din formular difera de postarea salvata (pentru confirmarea la iesire). */
+    val hasChanges: Boolean
+        get() {
+            val d = draft ?: return false
+            val p = editedPost ?: return false
+            return d.title != p.title || d.description != p.description || d.photos != p.allPhotos ||
+                    d.rating != p.rating || d.visitDate != p.visit_date || d.place != p.place || d.location != p.location
+        }
+
+    fun updateDraft(change: (PrivateDraft) -> PrivateDraft) {
+        draft = draft?.let(change)?.copy(error = null)
+    }
+
+    /** Eroare de la alegerea pozelor (ex. prea multe), afisata in formular. */
+    fun onPhotoError(text: String) {
+        draft = draft?.copy(error = text)
+    }
+
+    fun saveEdit() {
+        val d = draft ?: return
+        val original = editedPost ?: return
+        val error = when {
+            d.title.isBlank() && d.description.isBlank() && d.photos.isEmpty() ->
+                "Adaugă un titlu, câteva impresii sau o poză."
+            d.title.length > PostViewModel.MAX_TITLE -> "Titlul poate avea cel mult ${PostViewModel.MAX_TITLE} caractere."
+            d.description.length > PostViewModel.MAX_DESCRIPTION ->
+                "Textul poate avea cel mult ${PostViewModel.MAX_DESCRIPTION} caractere."
+            else -> null
+        }
+        if (error != null) {
+            draft = d.copy(error = error)
+            return
+        }
+        viewModelScope.launch {
+            draft = d.copy(saving = true)
+            try {
+                // aceeasi postare (acelasi id "private-..."): savePrivate o rescrie, criptata, doar local
+                postRepository.savePrivate(
+                    original.withPhotos(d.photos).copy(
+                        title = d.title.trim(),
+                        description = d.description.trim(),
+                        rating = d.rating,
+                        visit_date = d.visitDate,
+                        place = d.place,
+                        location = d.location,
+                        updated_at = isoNow()
+                    )
+                )
+                draft = null
+                editedPost = null
+                message = "Postarea privată a fost salvată."
+            } catch (e: Exception) {
+                SafeLog.w("PrivatePostsViewModel", "salvare esuata", e)
+                draft = d.copy(saving = false, error = "Postarea nu a putut fi salvată. Încearcă din nou.")
+            }
+        }
+    }
+
+    fun delete(post: Post) {
+        viewModelScope.launch {
+            postRepository.deletePrivate(post.id)
+            openedId = null
+            message = "Postarea privată a fost ștearsă."
+        }
+    }
 
     fun onBiometricSuccess() {
         viewModelScope.launch {
@@ -146,3 +264,16 @@ class PrivatePostsViewModel(
         }
     }
 }
+
+/** Formularul de editare al unei postari private (aceleasi campuri ca la creare, fara calatorie / ciorna). */
+data class PrivateDraft(
+    val title: String = "",
+    val description: String = "",
+    val photos: List<String> = emptyList(),
+    val rating: Int = 0,
+    val visitDate: Long = 0L,
+    val place: String = "",
+    val location: Location = Location(),
+    val saving: Boolean = false,
+    val error: String? = null
+)

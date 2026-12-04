@@ -67,6 +67,15 @@ abstract class ItemDao {
     @Query("DELETE FROM Posts WHERE isPrivate = 0 AND isNotSaved = 0")
     abstract suspend fun deleteAllPublicSynced(): Unit
 
+    // La deconectare: feed-ul public ramane (se vede si offline dupa urmatorul login), dar scoatem
+    // ce vedea doar contul care pleaca: ciornele si postarile ascunse de moderator.
+    @Query("DELETE FROM Posts WHERE isPrivate = 0 AND isNotSaved = 0 AND (hidden = 1 OR status = 'DRAFT')")
+    abstract suspend fun deleteRestrictedSynced()
+
+    // Aprecierile ("liked_by_me") erau ale contului care pleaca; serverul le reface la urmatorul refresh
+    @Query("UPDATE Posts SET liked_by_me = 0")
+    abstract suspend fun clearViewerState()
+
     // Refresh de pe server intr-o singura tranzactie: lista din UI nu apare goala intre pasi
     @Transaction
     open suspend fun replacePublicSynced(posts: List<Post>) {

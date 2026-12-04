@@ -413,6 +413,11 @@ class PostRepository(
         }
         .flowOn(Dispatchers.Default)
 
+    /** Sterge o postare privata (exista doar pe telefon, deci nimic de trimis la server). */
+    suspend fun deletePrivate(id: String) {
+        if (id.startsWith("private-")) itemDao.deleteById(id)
+    }
+
     /** Postare privata: se salveaza doar local si CRIPTAT, nu ajunge niciodata pe server. */
     suspend fun savePrivate(post: Post): Post {
         // poza ca fisier -> criptata in baza de date, ca restul postarii private; fisierul se sterge
@@ -764,8 +769,13 @@ class PostRepository(
 
     /** La Logout: stergem postarile publice din cache. Cele private raman pe telefon,
      *  ascunse; le vede doar proprietarul lor, dupa ce se logheaza din nou. */
+    /**
+     * La deconectare. Postarile publice raman in cache, ca feed-ul sa se vada si fara server la
+     * urmatorul login; dispar doar datele care tineau de contul care pleaca.
+     */
     suspend fun deleteAll() {
-        itemDao.deleteAllPublicSynced()
+        itemDao.deleteRestrictedSynced()
+        itemDao.clearViewerState()
     }
 
     fun setToken(token: String) {

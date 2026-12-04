@@ -19,6 +19,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
@@ -71,20 +73,63 @@ fun PrivatePostsScreen(
 ) {
     val viewModel = viewModel<PrivatePostsViewModel>(factory = PrivatePostsViewModel.Factory)
     val posts by viewModel.privatePosts.collectAsStateWithLifecycle(initialValue = emptyList())
+    // postarea deschisa, luata din lista decriptata (se actualizeaza singura dupa editare)
+    val opened = viewModel.openedId?.let { id -> posts.firstOrNull { it.id == id } }
+    val draft = viewModel.draft
+    var confirmDelete by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    LaunchedEffect(viewModel.message) {
+        viewModel.message?.let {
+            snackbar.showSnackbar(it)
+            viewModel.consumeMessage()
+        }
+    }
+
+    // Inapoi merge pas cu pas: editare -> detalii -> lista -> iesire din seif
+    val goBack: () -> Unit = {
+        when {
+            draft != null -> if (viewModel.hasChanges) confirmDiscard = true else viewModel.cancelEdit()
+            opened != null -> viewModel.closeDetail()
+            else -> onBack()
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = viewModel.unlocked && (draft != null || opened != null)) { goBack() }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Postări private") },
+                title = {
+                    Text(
+                        when {
+                            draft != null -> "Editează postarea privată"
+                            opened != null -> opened.title.ifBlank { "Postare privată" }
+                            else -> "Postări private"
+                        },
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = goBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Înapoi")
+                    }
+                },
+                actions = {
+                    if (viewModel.unlocked && opened != null && draft == null) {
+                        IconButton(onClick = { viewModel.startEdit(opened) }) {
+                            Icon(Icons.Default.Edit, contentDescription = "Editează postarea")
+                        }
+                        IconButton(onClick = { confirmDelete = true }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Șterge postarea")
+                        }
                     }
                 }
             )
         },
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) },
         floatingActionButton = {
-            if (viewModel.unlocked && canAddPost) {
+            if (viewModel.unlocked && canAddPost && opened == null && draft == null) {
                 FloatingActionButton(onClick = onAddPrivatePost) {
                     Icon(Icons.Default.Add, contentDescription = "Adaugă postare privată")
                 }
@@ -96,24 +141,52 @@ fun PrivatePostsScreen(
                 .padding(padding)
                 .fillMaxSize()
         ) {
-            if (!viewModel.unlocked) {
-                PrivateLockContent(viewModel)
-            } else if (posts.isEmpty()) {
-                Text(
+            when {
+                !viewModel.unlocked -> PrivateLockContent(viewModel)
+                draft != null -> PrivatePostEditForm(
+                    draft = draft,
+                    onChange = viewModel::updateDraft,
+                    onPhotoError = viewModel::onPhotoError,
+                    onSave = viewModel::saveEdit,
+                    onCancel = goBack,
+                    modifier = Modifier.fillMaxSize()
+                )
+                opened != null -> PrivatePostDetail(post = opened, modifier = Modifier.fillMaxSize())
+                posts.isEmpty() -> Text(
                     text = if (canAddPost) "Nu ai încă postări private.\nApasă + ca să adaugi una."
                     else "Nu ai postări private.",
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.Center)
                 )
-            } else {
-                PostList(
+                else -> PostList(
                     posts = posts,
-                    onPostClick = {},
+                    // apasarea pe o postare deschide detaliile, tot in seif
+                    onPostClick = viewModel::open,
                     modifier = Modifier.fillMaxSize()
                 )
             }
         }
+    }
+
+    if (confirmDelete && opened != null) {
+        DeletePrivatePostDialog(
+            post = opened,
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                viewModel.delete(opened)
+            }
+        )
+    }
+    if (confirmDiscard) {
+        com.example.myandroidapp.todo.ui.post.DiscardChangesDialog(
+            onKeepEditing = { confirmDiscard = false },
+            onDiscard = {
+                confirmDiscard = false
+                viewModel.cancelEdit()
+            }
+        )
     }
 }
 

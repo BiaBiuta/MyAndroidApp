@@ -6,3 +6,4 @@ node_modules/
 tools/vendor-private.pem
 # memoria trackerului simulat (cheia lui, asocierea)
 device/data/
+test-report.html

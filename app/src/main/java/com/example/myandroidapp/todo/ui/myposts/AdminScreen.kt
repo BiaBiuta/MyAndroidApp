@@ -41,6 +41,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -88,7 +89,7 @@ fun AdminScreen(onBack: () -> Unit) {
         factory = MyNetworkStatusViewModel.Factory(LocalContext.current.applicationContext as Application)
     )
     val isOnline = network.uiState
-    // 0 = Postari (moderare), 1 = Raportari, 2 = Utilizatori
+    // 0 = Postari (moderare), 1 = Raportari, 2 = Utilizatori, 3 = Teste de securitate
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var postToDelete by remember { mutableStateOf<Post?>(null) }
     // Dialogul de raspuns: postarea + decizia (sterge / ascunde / respinge)
@@ -127,7 +128,7 @@ fun AdminScreen(onBack: () -> Unit) {
                 }
                 return@Column
             }
-            TabRow(selectedTabIndex = tab) {
+            ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Postări") })
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = {
                     BadgedBox(badge = { if (reported.isNotEmpty()) Badge { Text("${reported.size}") } }) {
@@ -135,6 +136,8 @@ fun AdminScreen(onBack: () -> Unit) {
                     }
                 })
                 Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Utilizatori") })
+                // aplicatia ataca serverul real si arata cine poate face ce (bonus "Security Testing")
+                Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("Teste") })
             }
             if (viewModel.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             if (!isOnline) {
@@ -167,13 +170,14 @@ fun AdminScreen(onBack: () -> Unit) {
                     onHide = { answering = it to ReportDecision.HIDE },
                     onDismiss = { answering = it to ReportDecision.DISMISS }
                 )
-                else -> UsersList(
+                2 -> UsersList(
                     users = users,
                     currentUserId = me?.email,
                     enabled = !viewModel.busy && isOnline,
                     onToggleRole = viewModel::toggleRole,
                     onToggleBlocked = viewModel::toggleBlocked
                 )
+                else -> com.example.myandroidapp.security.selftest.SecuritySelfTestPanel(enabled = isOnline)
             }
         }
     }

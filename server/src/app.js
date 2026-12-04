@@ -7,7 +7,7 @@ const http = require('node:http');
 const config = require('./config');
 const { Store } = require('./store');
 const { WsHub } = require('./websocket');
-const { ApiError, Router, readJsonBody, readRawBody, sendJson, bearerToken } = require('./http');
+const { ApiError, Router, readJsonBody, readRawBody, sendJson, bearerToken, errorCode } = require('./http');
 const security = require('./security');
 const { registerDeviceRoutes } = require('./devices');
 
@@ -1031,11 +1031,11 @@ function createApp(options = {}) {
       if (error instanceof ApiError) {
         status = error.status;
         const { headers, ...extra } = error.extra;
-        sendJson(res, error.status, { message: error.message, ...extra }, headers);
+        sendJson(res, error.status, { error: errorCode(error.status), message: error.message, ...extra }, headers);
       } else {
         console.error(error);
         status = 500;
-        sendJson(res, 500, { message: 'Eroare internă a serverului. Încercați din nou mai târziu.' });
+        sendJson(res, 500, { error: errorCode(500), message: 'Eroare internă a serverului. Încercați din nou mai târziu.' });
       }
     } finally {
       if (!settings.quiet) console.log(`${req.method} ${pathname} -> ${status} (${Date.now() - started} ms)`);
