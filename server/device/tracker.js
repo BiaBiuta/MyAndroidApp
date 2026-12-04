@@ -95,14 +95,14 @@ function createTracker(options = {}) {
   let pairingOpenUntil = 0;
   let session = null; // { id, appPubDer, devKeys, devPubDer, deviceNonce, transcript, code, attempts, expires }
 
-  function openPairing() {
+  function openPairing({ quiet = false } = {}) {
     if (state.pairing) {
-      log('Trackerul este deja asociat. Resetează-l (r) ca să-l asociezi cu alt telefon.');
+      if (!quiet) log('Trackerul este deja asociat. Resetează-l (r) ca să-l asociezi cu alt telefon.');
       return false;
     }
     pairingOpenUntil = Date.now() + PAIRING_WINDOW_MS;
     session = null;
-    log('Modul de asociere este PORNIT pentru 2 minute. În aplicație: Trackere → Asociază un tracker.');
+    if (!quiet) log('Modul de asociere este PORNIT pentru 2 minute. În aplicație: Trackere → Asociază un tracker.');
     return true;
   }
 
@@ -404,6 +404,10 @@ function createTracker(options = {}) {
     },
     get lastCode() {
       return session?.code;
+    },
+    /** true cat timp trackerul accepta o asociere (modul de asociere e deschis). */
+    get pairingOpen() {
+      return pairingOpen();
     },
   };
 }

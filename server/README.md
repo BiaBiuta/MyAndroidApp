@@ -93,7 +93,16 @@ WebSocket-ul trimite fiecărui client doar ce are voie să vadă (ciorna altcuiv
 
 Un tracker GPS de călătorie **simulat** (`device/tracker.js`) care se asociază cu aplicația și trimite la server locurile prin care trece.
 
-### Pornire (3 terminale)
+### Pornire ușoară (un singur terminal, recomandat pentru demo)
+
+```
+npm run demo        # serverul + trackerul; trackerul intră singur în modul de asociere
+npm run telefon     # (alt terminal, o dată după fiecare conectare a telefonului) adb reverse 3000 și 4000
+```
+
+În aplicație: **Trackere → Asociază un tracker**. Adresa e completată deja (`127.0.0.1:4000`; pe emulator `10.0.2.2:4000`). Apeși **Conectează-te la tracker**, iar în terminalul `npm run demo` apare chenarul cu **codul de 6 cifre**, pe care îl scrii în aplicație. În terminal: `s` = stare, `r` = resetare tracker (pentru o nouă asociere), `q` = ieșire.
+
+### Pornire separată (2 terminale)
 
 ```
 npm start                     # serverul (portul 3000)

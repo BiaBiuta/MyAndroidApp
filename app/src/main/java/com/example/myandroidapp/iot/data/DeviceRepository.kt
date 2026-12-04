@@ -229,7 +229,14 @@ class DeviceRepository(
     companion object {
         private const val TAG = "DeviceRepository"
         const val MAX_CODE_ATTEMPTS = 3
-        const val DEFAULT_HOST = "10.0.2.2:4000"
+        const val TRACKER_PORT = 4000
+
+        /**
+         * Adresa implicita a trackerului: acelasi calculator ca serverul (din build.gradle.kts),
+         * portul 4000. Telefon cu adb reverse -> 127.0.0.1:4000; emulator -> 10.0.2.2:4000.
+         */
+        val DEFAULT_HOST: String =
+            com.example.myandroidapp.BuildConfig.SERVER_HOST.substringBefore(':') + ":" + TRACKER_PORT
     }
 }
 

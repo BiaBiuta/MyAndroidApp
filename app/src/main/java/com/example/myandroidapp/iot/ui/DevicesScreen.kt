@@ -250,7 +250,7 @@ private fun PairingDialog(viewModel: DevicesViewModel, ui: PairingUi) {
                             value = ui.host,
                             onValueChange = viewModel::onHostChange,
                             label = { Text("Adresa trackerului") },
-                            supportingText = { Text("Pe emulator: ${DeviceRepository.DEFAULT_HOST}") },
+                            supportingText = { Text("Telefon prin adb: 127.0.0.1:4000 · emulator: 10.0.2.2:4000") },
                             singleLine = true,
                             enabled = !ui.busy,
                             modifier = Modifier.fillMaxWidth()
