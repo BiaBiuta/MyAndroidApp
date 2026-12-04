@@ -27,6 +27,36 @@ Logcat-ul se poate citi cu `adb logcat` de pe orice PC la care e conectat telefo
   2. **Apărarea:** comutatorul **pornit** → același buton. Apar `b***@gmail.com`, `Bearer [token ascuns]`, `[locație ascunsă]`, `"title":[ascuns]`, `"newPassword":[ascuns]`.
   3. În release cardul nu există, iar curățarea nu poate fi oprită (`SafeLog.redactionEnabled`).
 
+## Secure backup export (seiful)
+
+### Atacul
+Postările private stau doar pe telefon. Dacă telefonul se pierde sau se strică, se pierd și ele. Un backup obișnuit (o copie a pozelor sau un fișier text) ar putea fi însă citit de oricine îl găsește: în Downloads, pe Drive, pe un stick.
+
+### Apărarea
+În seif, două butoane sus: **Exportă** și **Importă**.
+- **Export:** alegi o parolă (de două ori) și locul unde salvezi. Postările private, cu tot cu poze, devin un fișier `.wlbackup` **criptat**.
+- **Import:** alegi fișierul și scrii parola. Postările revin în seif, criptate din nou cu cheia acestui telefon.
+
+Cum e criptat (`todo/data/backup/VaultBackup.kt`):
+1. din parolă se obține o cheie **AES-256** cu **PBKDF2** (310.000 de repetări, salt aleator), deci ghicirea parolei e foarte lentă;
+2. datele se criptează cu **AES-GCM**, care adaugă o etichetă de verificare: **parola greșită** sau **un singur octet modificat** în fișier sunt refuzate, și nu se importă nimic;
+3. antetul fișierului (salt, IV, număr de repetări) e și el verificat, iar un antet falsificat cu repetări uriașe e refuzat înainte să blocheze telefonul;
+4. salt și IV noi la fiecare export: același seif exportat de două ori dă două fișiere complet diferite.
+
+Unde e în cod:
+- `PostRepository.exportVault()` / `importVault()`: postările private → JSON → criptat, și invers;
+- `PrivatePostsViewModel.exportVault()` / `importVault()`: scrierea și citirea fișierului ales;
+- `PrivatePostsScreen.kt` + `VaultBackupViews.kt`: butoanele și dialogul de parolă.
+
+Teste: `app/src/test/.../todo/data/backup/VaultBackupTest.kt` (9 teste): parolă corectă, nimic în clar, parolă greșită, octet modificat în date și în antet, fișier tăiat, fișier care nu e backup, antet cu repetări uriașe.
+
+### Demo
+1. Seif → **Exportă** → parolă → salvezi în Downloads.
+2. Deschizi fișierul cu un editor de text (sau îl trimiți pe calculator): doar caractere fără sens, niciun titlu.
+3. **Importă** cu o parolă greșită: „Parolă greșită sau fișier modificat. Nu s-a importat nimic.”
+4. Modifici un caracter din fișier (de exemplu cu un editor hex pe calculator) și îl imporți cu parola corectă: același refuz.
+5. Ștergi o postare privată, imporți fișierul original cu parola corectă: postarea revine.
+
 ## Teste automate de securitate și validare pe server
 
 Fișierul `server/test/security.test.js` (33 de teste) rulează la fiecare `node --test` și verifică trei lucruri.

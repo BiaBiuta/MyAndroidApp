@@ -1,6 +1,9 @@
 package com.example.myandroidapp.todo.ui.privateposts
 
+import android.content.ContentResolver
+import android.net.Uri
 import com.example.myandroidapp.core.logging.SafeLog
+import com.example.myandroidapp.todo.data.backup.VaultBackup
 import com.example.myandroidapp.core.isoNow
 import com.example.myandroidapp.todo.ui.post.PostViewModel
 import com.example.myandroidapp.todo.data.Location
@@ -37,7 +40,9 @@ import kotlinx.coroutines.withContext
  */
 class PrivatePostsViewModel(
     private val postRepository: PostRepository,
-    private val userPreferencesRepository: UserPreferencesRepository
+    private val userPreferencesRepository: UserPreferencesRepository,
+    // pentru a scrie / citi fisierul de backup ales de utilizator
+    private val contentResolver: ContentResolver
 ) : ViewModel() {
 
     var unlocked by mutableStateOf(false)
@@ -97,6 +102,64 @@ class PrivatePostsViewModel(
 
     fun closeDetail() {
         openedId = null
+    }
+
+    // ---------------------------------------------------------------------------
+    // Backup criptat: export / import (fisierul il alege utilizatorul, in Downloads, Drive etc.)
+    // ---------------------------------------------------------------------------
+
+    /** true cat timp se cripteaza / decripteaza (dureaza ~1 secunda, din cauza PBKDF2). */
+    var backupBusy by mutableStateOf(false)
+        private set
+
+    /** Exporta postarile private in fisierul [target], criptate cu [password]. */
+    fun exportVault(target: Uri, password: CharArray) {
+        viewModelScope.launch {
+            backupBusy = true
+            message = try {
+                val ownerKey = userPreferencesRepository.userPreferencesStream.first().ownerKey
+                val (file, count) = postRepository.exportVault(ownerKey, password)
+                withContext(Dispatchers.IO) {
+                    contentResolver.openOutputStream(target, "wt")?.use { it.write(file) }
+                        ?: error("Fișierul nu poate fi scris.")
+                }
+                "Seif exportat: $count postări, criptate cu parola ta. Fără ea, fișierul nu poate fi citit."
+            } catch (e: Exception) {
+                SafeLog.w(TAG, "export esuat", e)
+                "Exportul nu a reușit: ${e.message ?: "eroare necunoscută"}"
+            } finally {
+                password.fill(' ') // parola nu ramane in memorie
+                backupBusy = false
+            }
+        }
+    }
+
+    /** Importa postarile private din fisierul [source]. Parola gresita / fisier modificat -> nimic importat. */
+    fun importVault(source: Uri, password: CharArray) {
+        viewModelScope.launch {
+            backupBusy = true
+            message = try {
+                val file = withContext(Dispatchers.IO) {
+                    contentResolver.openInputStream(source)?.use { input ->
+                        // un backup real are cel mult cativa zeci de MB (pozele sunt comprimate)
+                        val bytes = input.readBytes()
+                        if (bytes.size > MAX_BACKUP_BYTES) throw VaultBackup.BackupException("Fișierul e prea mare pentru un backup WanderLog.")
+                        bytes
+                    } ?: error("Fișierul nu poate fi citit.")
+                }
+                val ownerKey = userPreferencesRepository.userPreferencesStream.first().ownerKey
+                val count = postRepository.importVault(ownerKey, file, password)
+                "Import reușit: $count postări au fost adăugate în seif."
+            } catch (e: VaultBackup.BackupException) {
+                e.message
+            } catch (e: Exception) {
+                SafeLog.w(TAG, "import esuat", e)
+                "Importul nu a reușit: ${e.message ?: "eroare necunoscută"}"
+            } finally {
+                password.fill(' ')
+                backupBusy = false
+            }
+        }
     }
 
     fun consumeMessage() {
@@ -249,6 +312,9 @@ class PrivatePostsViewModel(
     }
 
     companion object {
+        private const val TAG = "PrivatePostsViewModel"
+        private const val MAX_BACKUP_BYTES = 100 * 1024 * 1024
+
         private const val NO_ACCOUNT_MESSAGE =
             "Secțiunea privată este disponibilă doar utilizatorilor cu cont (nu vizitatorilor anonimi)."
 
@@ -258,7 +324,8 @@ class PrivatePostsViewModel(
                     (this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as MyApplication)
                 PrivatePostsViewModel(
                     app.container.postRepository,
-                    app.container.userPreferencesRepository
+                    app.container.userPreferencesRepository,
+                    app.contentResolver
                 )
             }
         }

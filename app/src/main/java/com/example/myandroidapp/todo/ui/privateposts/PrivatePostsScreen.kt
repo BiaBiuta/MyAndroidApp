@@ -1,5 +1,11 @@
 package com.example.myandroidapp.todo.ui.privateposts
 
+import com.example.myandroidapp.todo.data.backup.VaultBackup
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.biometric.BiometricManager
 import com.example.myandroidapp.auth.data.local.AuthProvider
 import androidx.biometric.BiometricPrompt
@@ -96,6 +102,28 @@ fun PrivatePostsScreen(
     }
     androidx.activity.compose.BackHandler(enabled = viewModel.unlocked && (draft != null || opened != null)) { goBack() }
 
+    // ----- Backup criptat -----
+    // null = niciun dialog, "export" / "import" = dialogul de parola deschis
+    var backupDialog by remember { mutableStateOf<String?>(null) }
+    var exportPassword by remember { mutableStateOf<CharArray?>(null) }
+    var importFile by remember { mutableStateOf<android.net.Uri?>(null) }
+
+    // Export: 1) parola  2) utilizatorul alege unde se salveaza fisierul  3) criptare si scriere
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val password = exportPassword
+        exportPassword = null
+        if (uri != null && password != null) viewModel.exportVault(uri, password) else password?.fill(' ')
+    }
+    // Import: 1) utilizatorul alege fisierul  2) parola  3) decriptare si salvare in seif
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            importFile = uri
+            backupDialog = "import"
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -116,6 +144,21 @@ fun PrivatePostsScreen(
                     }
                 },
                 actions = {
+                    // in lista: exporta / importa backup-ul criptat al seifului
+                    if (viewModel.unlocked && opened == null && draft == null) {
+                        IconButton(
+                            onClick = { backupDialog = "export" },
+                            enabled = posts.isNotEmpty() && !viewModel.backupBusy
+                        ) {
+                            Icon(Icons.Default.FileUpload, contentDescription = "Exportă seiful (fișier criptat)")
+                        }
+                        IconButton(
+                            onClick = { importLauncher.launch(arrayOf("*/*")) },
+                            enabled = !viewModel.backupBusy
+                        ) {
+                            Icon(Icons.Default.FileDownload, contentDescription = "Importă un backup")
+                        }
+                    }
                     if (viewModel.unlocked && opened != null && draft == null) {
                         IconButton(onClick = { viewModel.startEdit(opened) }) {
                             Icon(Icons.Default.Edit, contentDescription = "Editează postarea")
@@ -166,7 +209,36 @@ fun PrivatePostsScreen(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+            // criptarea cu PBKDF2 dureaza ~1 secunda
+            if (viewModel.backupBusy) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter))
+            }
         }
+    }
+
+    when (backupDialog) {
+        "export" -> BackupPasswordDialog(
+            export = true,
+            onDismiss = { backupDialog = null },
+            onConfirm = { password ->
+                backupDialog = null
+                exportPassword = password
+                val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                exportLauncher.launch("wanderlog-seif-$today.${VaultBackup.FILE_EXTENSION}")
+            }
+        )
+        "import" -> BackupPasswordDialog(
+            export = false,
+            onDismiss = {
+                backupDialog = null
+                importFile = null
+            },
+            onConfirm = { password ->
+                backupDialog = null
+                importFile?.let { viewModel.importVault(it, password) }
+                importFile = null
+            }
+        )
     }
 
     if (confirmDelete && opened != null) {

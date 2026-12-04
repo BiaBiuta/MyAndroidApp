@@ -29,6 +29,9 @@ import com.example.myandroidapp.todo.data.local.ReportEntity
 import com.example.myandroidapp.todo.data.local.ReportedPost
 import com.example.myandroidapp.todo.data.local.ReportStatus
 import kotlinx.coroutines.Dispatchers
+import com.example.myandroidapp.todo.data.backup.VaultBackup
+import com.example.myandroidapp.core.isoNow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -412,6 +415,66 @@ class PostRepository(
             }
         }
         .flowOn(Dispatchers.Default)
+
+    // ---------------------------------------------------------------------------
+    // Backup criptat al seifului: export / import intr-un fisier .wlbackup
+    // ---------------------------------------------------------------------------
+
+    /** Ce se pune in fisierul de backup, inainte de criptare. */
+    private data class VaultBackupData(
+        val version: Int = 1,
+        val exported_at: String = "",
+        val posts: List<Post> = emptyList()
+    )
+
+    private val backupGson = com.google.gson.Gson()
+
+    /**
+     * Export: postarile private ale contului (decriptate din baza locala, cu tot cu poze)
+     * -> text JSON -> criptat cu parola aleasa de utilizator (VaultBackup).
+     * Intoarce continutul fisierului si cate postari contine.
+     */
+    suspend fun exportVault(ownerKey: String, password: CharArray): Pair<ByteArray, Int> =
+        withContext(Dispatchers.Default) {
+            val posts = privateItemStream(ownerKey).first()
+            val json = backupGson.toJson(VaultBackupData(exported_at = isoNow(), posts = posts))
+            VaultBackup.encrypt(json.toByteArray(Charsets.UTF_8), password) to posts.size
+        }
+
+    /**
+     * Import: decripteaza fisierul (parola gresita sau fisier modificat -> exceptie, nu se salveaza
+     * nimic) si pune postarile in seiful contului curent, criptate cu cheia ACESTUI telefon.
+     * Intoarce cate postari au fost importate.
+     */
+    suspend fun importVault(ownerKey: String, file: ByteArray, password: CharArray): Int {
+        val json = withContext(Dispatchers.Default) { VaultBackup.decrypt(file, password) }
+        val data = runCatching { backupGson.fromJson(String(json, Charsets.UTF_8), VaultBackupData::class.java) }
+            .getOrNull() ?: throw VaultBackup.BackupException(VaultBackup.NOT_A_BACKUP)
+
+        var imported = 0
+        for (post in data.posts) {
+            runCatching {
+                // acelasi id = aceeasi postare (restaurare); daca id-ul e al altui cont de pe telefon,
+                // primeste unul nou, ca sa nu suprascrie postarea aceluia
+                val existing = itemDao.findById(post.id)
+                val id = if (existing == null || existing.user_id == ownerKey) post.id else ""
+                savePrivate(
+                    post.copy(
+                        id = id,
+                        user_id = ownerKey,
+                        isPrivate = true,
+                        isDeleted = false,
+                        // doar poze incluse in fisier (Base64), niciodata cai catre alte fisiere
+                        photoPath = "",
+                        photo_url = "",
+                        photo = post.photo.takeIf { it.startsWith("data:image/") }.orEmpty(),
+                        gallery = post.gallery.filter { it.startsWith("data:image/") }
+                    )
+                )
+            }.onSuccess { imported++ }
+        }
+        return imported
+    }
 
     /** Sterge o postare privata (exista doar pe telefon, deci nimic de trimis la server). */
     suspend fun deletePrivate(id: String) {
