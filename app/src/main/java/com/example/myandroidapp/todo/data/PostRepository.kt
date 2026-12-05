@@ -253,6 +253,14 @@ class PostRepository(
 
     suspend fun stats(): ServerStats = apiCall { postService.stats() }
 
+    /** IP-urile cu login-uri gresite / blocate (limita pe IP de pe server). */
+    suspend fun loginAttempts(): com.example.myandroidapp.todo.data.remote.LoginAttempts =
+        apiCall { postService.loginAttempts() }
+
+    suspend fun unblockIp(ip: String) {
+        apiCall { postService.unblockIp(mapOf("ip" to ip)) }
+    }
+
     // ---------- Editare (Update din CRUD) ----------
 
     suspend fun findPost(id: String): Post? = itemDao.findById(id)

@@ -117,10 +117,15 @@ function verifyToken(token, secret) {
 // ---------------------------------------------------------------------------
 
 class LoginLimiter {
-  constructor({ maxAttempts, baseLockMs, maxLockMs }) {
+  /**
+   * windowMs (optional): greselile mai vechi de atat se uita. Folosit la limita pe IP,
+   * unde un login reusit NU sterge contorul (altfel atacatorul l-ar reseta intrand in contul lui).
+   */
+  constructor({ maxAttempts, baseLockMs, maxLockMs, windowMs = 0 }) {
     this.maxAttempts = maxAttempts;
     this.baseLockMs = baseLockMs;
     this.maxLockMs = maxLockMs;
+    this.windowMs = windowMs;
     this.entries = new Map();
   }
 
@@ -137,7 +142,9 @@ class LoginLimiter {
 
   /** Inregistreaza o incercare gresita; intoarce durata blocarii daca acum s-a blocat. */
   registerFailure(key) {
-    const entry = this.entries.get(key) || { failures: 0, lockouts: 0, lockedUntil: 0 };
+    const entry = this.entries.get(key) || { failures: 0, lockouts: 0, lockedUntil: 0, lastFailure: 0 };
+    if (this.windowMs && Date.now() - entry.lastFailure > this.windowMs) entry.failures = 0;
+    entry.lastFailure = Date.now();
     entry.failures += 1;
     let lockMs = 0;
     if (entry.failures >= this.maxAttempts) {
@@ -152,6 +159,36 @@ class LoginLimiter {
 
   registerSuccess(key) {
     this.entries.delete(key);
+  }
+
+  /** Greselile curente (cele mai vechi decat windowMs se considera uitate). */
+  failuresOf(key) {
+    const entry = this.entries.get(key);
+    if (!entry) return 0;
+    if (this.windowMs && Date.now() - entry.lastFailure > this.windowMs) return 0;
+    return entry.failures;
+  }
+
+  /** Lista pentru ecranul de administrare: cine a gresit, de cate ori, daca e blocat. */
+  snapshot() {
+    return [...this.entries.entries()]
+      .map(([key, entry]) => ({
+        key,
+        failures: this.failuresOf(key),
+        maxAttempts: this.maxAttempts,
+        lockouts: entry.lockouts,
+        lockedSeconds: Math.ceil(this.remainingLockMs(key) / 1000),
+        lastFailure: new Date(entry.lastFailure || Date.now()).toISOString(),
+      }))
+      // raman in lista si dupa ce blocarea a expirat (istoric), pana se uita greselile (windowMs)
+      .filter((e) => e.failures > 0 || e.lockedSeconds > 0 || (e.lockouts > 0 &&
+        (!this.windowMs || Date.now() - new Date(e.lastFailure).getTime() <= this.windowMs)))
+      .sort((a, b) => b.lockedSeconds - a.lockedSeconds || b.failures - a.failures);
+  }
+
+  /** Deblocare manuala (administrator). */
+  clear(key) {
+    return this.entries.delete(key);
   }
 }
 

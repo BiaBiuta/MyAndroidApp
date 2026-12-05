@@ -19,4 +19,7 @@ module.exports = {
     .filter(Boolean),
   // Limitarea incercarilor de login (protectie impotriva ghicirii parolei)
   login: { maxAttempts: 5, baseLockMs: 30_000, maxLockMs: 15 * 60_000 },
+  // Limita pe adresa IP, pentru TOATE conturile: opreste ghicirea parolelor pe multe conturi
+  // (password spraying), unde limita pe cont nu ajuta, fiindca fiecare cont primeste putine incercari.
+  loginIp: { maxAttempts: 20, baseLockMs: 60_000, maxLockMs: 30 * 60_000, windowMs: 15 * 60_000 },
 };

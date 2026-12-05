@@ -23,7 +23,8 @@ const BLOCKED = 'Acest cont a fost blocat de un administrator.';
 function createApp(options = {}) {
   const settings = { ...config, ...options };
   const store = new Store(settings.dataDir);
-  const limiter = new security.LoginLimiter(settings.login);
+  const limiter = new security.LoginLimiter(settings.login); // pe cont (e-mail)
+  const ipLimiter = new security.LoginLimiter(settings.loginIp); // pe adresa IP, toate conturile
   const router = new Router();
 
   // ---------------------------------------------------------------------------
@@ -96,11 +97,15 @@ function createApp(options = {}) {
     return { status: 201, body: authResponse(user) };
   });
 
-  router.add('POST', '/login', ({ body }) => {
+  router.add('POST', '/login', ({ req, body }) => {
     const email = security.normalizeEmail(body.email);
     const password = typeof body.password === 'string' ? body.password : '';
     if (!email || !password) throw new ApiError(400, 'Introduceți e-mailul și parola.');
 
+    // adresa reala a conexiunii (nu X-Forwarded-For, pe care o poate scrie oricine)
+    const ip = req.socket.remoteAddress || 'necunoscut';
+    const ipLockMs = ipLimiter.remainingLockMs(ip);
+    if (ipLockMs > 0) throw tooManyAttempts(ipLockMs);
     const lockMs = limiter.remainingLockMs(email);
     if (lockMs > 0) throw tooManyAttempts(lockMs);
 
@@ -108,6 +113,14 @@ function createApp(options = {}) {
     // verificam si cand contul nu exista (hash fals), ca durata sa nu dezvaluie conturile
     const ok = security.verifyPassword(password, user && user.passwordHash ? user.passwordHash : security.DUMMY_HASH);
     if (!user || !user.passwordHash || !ok) {
+      const ipLockedFor = ipLimiter.registerFailure(ip);
+      if (!settings.quiet && ipLockedFor === 0) {
+        console.warn(`[securitate] login gresit de la IP ${ip}: ${ipLimiter.failuresOf(ip)}/${ipLimiter.maxAttempts} greseli`);
+      }
+      if (ipLockedFor > 0) {
+        if (!settings.quiet) console.warn(`[securitate] IP ${ip} blocat ${Math.ceil(ipLockedFor / 1000)} s: prea multe login-uri gresite`);
+        throw tooManyAttempts(ipLockedFor);
+      }
       const lockedFor = limiter.registerFailure(email);
       if (lockedFor > 0) throw tooManyAttempts(lockedFor);
       const left = limiter.attemptsLeft(email);
@@ -919,6 +932,41 @@ function createApp(options = {}) {
           },
         },
       };
+    },
+    { auth: true },
+  );
+
+  // ---------------------------------------------------------------------------
+  // Incercari de login pe IP (doar ADMIN): ce vede administratorul in tab-ul "IP-uri"
+  // ---------------------------------------------------------------------------
+
+  router.add(
+    'GET',
+    '/login-attempts',
+    ({ user }) => {
+      requireAdmin(user);
+      return {
+        status: 200,
+        body: {
+          maxAttempts: ipLimiter.maxAttempts,
+          windowMinutes: Math.round(ipLimiter.windowMs / 60_000),
+          ips: ipLimiter.snapshot().map(({ key, ...rest }) => ({ ip: key, ...rest })),
+        },
+      };
+    },
+    { auth: true },
+  );
+
+  // body: { "ip": "127.0.0.1" }
+  router.add(
+    'POST',
+    '/login-attempts/unblock',
+    ({ body, user }) => {
+      requireAdmin(user);
+      if (typeof body.ip !== 'string' || !body.ip || body.ip.length > 64) throw new ApiError(400, 'Adresa IP lipsește.');
+      if (!ipLimiter.clear(body.ip)) throw new ApiError(404, 'Adresa IP nu are încercări înregistrate.');
+      if (!settings.quiet) console.warn(`[securitate] IP ${body.ip} deblocat de administratorul ${user.email}`);
+      return { status: 200, body: { ip: body.ip, unblocked: true } };
     },
     { auth: true },
   );

@@ -57,6 +57,28 @@ Teste: `app/src/test/.../todo/data/backup/VaultBackupTest.kt` (9 teste): parolă
 4. Modifici un caracter din fișier (de exemplu cu un editor hex pe calculator) și îl imporți cu parola corectă: același refuz.
 5. Ștergi o postare privată, imporți fișierul original cu parola corectă: postarea revine.
 
+## Limită de login pe adresa IP (password spraying)
+
+**Atacul:** atacatorul nu insistă pe un singur cont, ci încearcă **aceeași parolă banală pe multe conturi**,
+câte o dată pe fiecare. Limita pe cont (5 greșeli → blocare) nu îl oprește, pentru că fiecare cont vede o singură greșeală.
+
+**Apărarea:** pe lângă limita pe cont, serverul numără greșelile **pe adresa IP, pentru toate conturile**:
+
+| | Limita pe cont | Limita pe IP |
+|---|---|---|
+| Cheie | e-mailul | adresa IP a conexiunii |
+| Prag | 5 greșeli | 20 de greșeli în 15 minute |
+| Blocare | 30 s, apoi dublată (max 15 min) | 60 s, apoi dublată (max 30 min) |
+| Login reușit | resetează contorul | **nu** resetează contorul (altfel atacatorul l-ar reseta intrând în propriul cont) |
+
+- IP-ul e luat din conexiune (`req.socket.remoteAddress`), **nu** din antetul `X-Forwarded-For`, pe care îl poate scrie oricine.
+- Cât timp IP-ul e blocat, nici parola corectă nu merge (429), deci atacatorul nu află dacă a ghicit.
+- Cod: `server/src/security.js` (`LoginLimiter`, opțiunea `windowMs`), `server/src/app.js` (`POST /login`, `ipLimiter`), `server/src/config.js` (`loginIp`).
+- Vizual: consola serverului afișează fiecare greșeală (`[securitate] login gresit de la IP 127.0.0.1: 3/20 greseli`) și blocarea.
+  În aplicație, **Administrare → IP-uri** listează adresele, cu bara până la blocare, timpul rămas (actualizat la 3 s) și butonul **Deblochează**
+  (`GET /login-attempts`, `POST /login-attempts/unblock`, doar ADMIN; cod: `todo/ui/myposts/LoginAttemptsTab.kt`).
+- Demo: `npm run test:ip` (în `server/`) arată atacul pe 10 conturi: primele 4 primesc 401, restul 429. Arată și că fără limita pe IP toate cele 10 ghiciri ar fi permise.
+
 ## Teste automate de securitate și validare pe server
 
 Fișierul `server/test/security.test.js` (33 de teste) rulează la fiecare `node --test` și verifică trei lucruri.

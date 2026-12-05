@@ -19,6 +19,7 @@ import com.example.myandroidapp.auth.data.local.isAdmin
 import com.example.myandroidapp.todo.data.Post
 import com.example.myandroidapp.todo.data.PostRepository
 import com.example.myandroidapp.todo.data.remote.ServerStats
+import com.example.myandroidapp.todo.data.remote.LoginAttempts
 import com.example.myandroidapp.todo.data.local.ReportEntity
 import com.example.myandroidapp.todo.data.local.ReportedPost
 import kotlinx.coroutines.flow.Flow
@@ -75,6 +76,39 @@ class AdminViewModel(
                 null
             }
         }
+    }
+
+    /** IP-urile care au gresit parola (null = inca neincarcate sau offline). */
+    var loginAttempts by mutableStateOf<LoginAttempts?>(null)
+        private set
+
+    /** De ce nu s-a putut incarca lista (afisat in tab, ca sa se vada problema). */
+    var loginAttemptsError by mutableStateOf<String?>(null)
+        private set
+
+    fun refreshLoginAttempts() {
+        viewModelScope.launch {
+            try {
+                loginAttempts = postRepository.loginAttempts()
+                loginAttemptsError = null
+            } catch (e: Exception) {
+                SafeLog.w("AdminViewModel", "login attempts failed", e)
+                val status = (e as? com.example.myandroidapp.core.data.remote.ServerException)?.status
+                loginAttemptsError = when {
+                    status == 404 -> "Serverul nu are încă această funcție: oprește-l și pornește-l din nou (npm start / npm run demo) după ce ai aplicat zipul."
+                    status == 403 -> "Serverul nu te vede ca ADMIN: contul trebuie să fie admin și pe server, nu doar în aplicație."
+                    e is OfflineException -> "Serverul nu poate fi contactat (ai rulat npm run telefon?)."
+                    else -> e.toUserMessage("Lista nu a putut fi încărcată.")
+                }
+            }
+        }
+    }
+
+    /** Administratorul ridica blocarea unui IP (ex. un birou intreg blocat din greseala). */
+    fun unblockIp(ip: String) = runAdmin("Adresa a fost deblocată.") {
+        postRepository.unblockIp(ip)
+        loginAttempts = postRepository.loginAttempts()
+        null
     }
 
     /** Ascunde / reafiseaza postarea oricui (doar cu conexiune: schimba ce vad toti). */

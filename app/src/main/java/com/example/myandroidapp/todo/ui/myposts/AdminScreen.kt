@@ -138,6 +138,8 @@ fun AdminScreen(onBack: () -> Unit) {
                 Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Utilizatori") })
                 // aplicatia ataca serverul real si arata cine poate face ce (bonus "Security Testing")
                 Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("Teste") })
+                // IP-urile care ghicesc parole (limita de login pe IP de pe server)
+                Tab(selected = tab == 4, onClick = { tab = 4 }, text = { Text("IP-uri") })
             }
             if (viewModel.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             if (!isOnline) {
@@ -177,7 +179,14 @@ fun AdminScreen(onBack: () -> Unit) {
                     onToggleRole = viewModel::toggleRole,
                     onToggleBlocked = viewModel::toggleBlocked
                 )
-                else -> com.example.myandroidapp.security.selftest.SecuritySelfTestPanel(enabled = isOnline)
+                3 -> com.example.myandroidapp.security.selftest.SecuritySelfTestPanel(enabled = isOnline)
+                else -> LoginAttemptsTab(
+                    attempts = viewModel.loginAttempts,
+                    error = viewModel.loginAttemptsError,
+                    enabled = isOnline,
+                    onRefresh = viewModel::refreshLoginAttempts,
+                    onUnblock = viewModel::unblockIp
+                )
             }
         }
     }

@@ -42,6 +42,23 @@ data class ServerStats(val users: UserStats, val posts: PostStats) {
     )
 }
 
+/** Incercarile gresite de login pe adresa IP (GET /login-attempts, doar ADMIN). */
+data class LoginAttempts(
+    val maxAttempts: Int = 0,
+    val windowMinutes: Int = 0,
+    val ips: List<IpAttempts> = emptyList()
+)
+
+/** Un IP: cate greseli are acum, de cate ori a fost blocat, cate secunde mai e blocat (0 = nu e). */
+data class IpAttempts(
+    val ip: String = "",
+    val failures: Int = 0,
+    val maxAttempts: Int = 0,
+    val lockouts: Int = 0,
+    val lockedSeconds: Int = 0,
+    val lastFailure: String = ""
+)
+
 /**
  * CRUD pe postari, pe server. Token-ul JWT nu e un parametru: il ataseaza
  * automat TokenInterceptor (Api.okHttpClient) la fiecare cerere.
@@ -99,4 +116,11 @@ interface PostService {
 
     @GET("/stats")
     suspend fun stats(): ServerStats
+
+    @GET("/login-attempts")
+    suspend fun loginAttempts(): LoginAttempts
+
+    // body: {"ip": "127.0.0.1"}
+    @POST("/login-attempts/unblock")
+    suspend fun unblockIp(@Body body: Map<String, String>): com.google.gson.JsonObject
 }

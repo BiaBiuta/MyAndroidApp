@@ -13,6 +13,8 @@
     "telefon": "node tools/telefon.js",
     "test": "node --test test/*.test.js",
     "test:security": "node --test --test-reporter=spec test/security.test.js",
-    "test:report": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./test/html-reporter.mjs --test-reporter-destination=test-report.html test/*.test.js"
+    "test:report": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./test/html-reporter.mjs --test-reporter-destination=test-report.html test/*.test.js",
+    "test:ip": "node --test --test-reporter=spec test/login-ip.test.js",
+    "atac": "node tools/atac.js"
   }
 }
